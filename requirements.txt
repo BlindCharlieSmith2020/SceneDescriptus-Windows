@@ -1,0 +1,5 @@
+wxPython>=4.2
+pyttsx3>=2.90
+pywin32>=306; sys_platform == "win32"
+# Optional, install separately if wanted:
+# faster-whisper>=1.0   (local transcription when no captions)

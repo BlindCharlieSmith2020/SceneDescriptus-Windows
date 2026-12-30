@@ -1,4 +1,4 @@
-Scene Descriptus, version 2027.0.2, build 366
+Scene Descriptus, version 2027.0.3, build 367
 On-device video description for Charlie's Windows laptop.
 NVDA-first. Nothing leaves your laptop. No model weights bundled.
 
@@ -67,3 +67,9 @@ PyInstaller with SceneDescriptus.spec to make one windowed
 dist\SceneDescriptus.exe. Models are never bundled.
 
 Enjoy, Charlie. Scene Descriptus is yours.
+
+If the model seems not to respond: first frame loads the model and
+can take a few minutes. This build speaks every frame and every
+20 seconds while waiting, checks the selected model is really
+downloaded before starting, and Check my laptop reports selected,
+installed and loaded models. Silence is a bug; press P for progress.

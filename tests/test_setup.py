@@ -28,3 +28,35 @@ def test_setup_summary_missing_bits_named():
     assert "FFmpeg is missing" in text
     assert "Ollama is not running" in text
     assert "command" not in text.lower()
+
+
+def test_resolve_model_names():
+    from scene_descriptus.vision import resolve_model
+    assert resolve_model(["qwen3-vl:4b"], "qwen3-vl:4b") == "qwen3-vl:4b"
+    assert resolve_model(["moondream:latest"], "moondream") == "moondream:latest"
+    assert resolve_model(["qwen3-vl:4b-instruct"], "qwen3-vl:4b")
+    assert resolve_model(["llava:7b"], "qwen3-vl:4b") is None
+    assert resolve_model([], "qwen3-vl:4b") is None
+    assert resolve_model(None, "qwen3-vl:4b") is None
+
+
+def test_check_model_missing_is_loud(monkeypatch):
+    from scene_descriptus import vision
+    monkeypatch.setattr(vision, "ollama_models",
+                        lambda *a, **k: ["llava:7b"])
+    try:
+        vision.check_model("qwen3-vl:4b")
+        assert False, "should raise"
+    except vision.VisionError as exc:
+        assert "not downloaded" in str(exc)
+        assert "llava:7b" in str(exc)
+
+
+def test_check_model_unreachable_is_loud(monkeypatch):
+    from scene_descriptus import vision
+    monkeypatch.setattr(vision, "ollama_models", lambda *a, **k: None)
+    try:
+        vision.check_model("qwen3-vl:4b")
+        assert False
+    except vision.VisionError as exc:
+        assert "did not answer" in str(exc)

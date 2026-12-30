@@ -64,9 +64,11 @@ def prepare(video_path: str, settings, progress=lambda msg: None,
     progress("Finding scene changes.")
     cuts = media.scene_cut_times(video_path)
     times = media.sample_times(duration, cuts, settings.frame_interval)
-    progress(f"Describing {len(times)} frames with model {settings.model}. "
+    model = vision.check_model(settings.model, settings.ollama_url,
+                               progress=progress)
+    progress(f"Describing {len(times)} frames with model {model}. "
              "This runs on your laptop and can take a while; progress "
-             "will be spoken.")
+             "will be spoken for every frame.")
     cues = []
     previous = ""
     with tempfile.TemporaryDirectory(prefix="scene-descriptus-") as tmp:
@@ -81,10 +83,13 @@ def prepare(video_path: str, settings, progress=lambda msg: None,
                 progress(f"Warning: {exc}")
                 continue
             ocr = vision.ocr_image(frame)
+            progress(f"Describing frame {i} of {len(times)} "
+                     f"at {at:.0f} seconds.")
             try:
                 text = vision.describe_frame(
-                    frame, model=settings.model, base_url=settings.ollama_url,
-                    context=previous, detail=settings.detail)
+                    frame, model=model, base_url=settings.ollama_url,
+                    context=previous, detail=settings.detail,
+                    progress=progress)
             except vision.VisionError as exc:
                 # Loud failure, but keep OCR/transcript value if we have any.
                 if ocr:

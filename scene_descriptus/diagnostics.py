@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 from . import VERSION_STRING
-from .vision import ollama_models
+from .vision import DEFAULT_MODEL, loaded_models, ollama_models, resolve_model
 
 
 def _ram_gb():
@@ -75,7 +75,8 @@ def recommend(ram_gb, gpus) -> str:
             "it just takes longer.")
 
 
-def diagnostics_text(ollama_url: str = "http://localhost:11434") -> str:
+def diagnostics_text(ollama_url: str = "http://localhost:11434",
+                     model: str = DEFAULT_MODEL) -> str:
     ram = _ram_gb()
     gpus = _gpus()
     free = shutil.disk_usage(str(Path.home())).free / 1e9
@@ -93,13 +94,27 @@ def diagnostics_text(ollama_url: str = "http://localhost:11434") -> str:
     for tool in ("ffmpeg", "ffprobe", "tesseract", "ollama"):
         path = shutil.which(tool)
         lines.append(f"{tool}: {'found at ' + path if path else 'NOT installed'}")
-    models = ollama_models(ollama_url)
+    lines.append(f"Selected vision model: {model}")
+    models = ollama_models(ollama_url, timeout=20)
     if models is None:
         lines.append("Ollama: not answering. Press Set up for me "
                      "in the main window; it guides the install and "
                      "downloads the model.")
     elif models:
         lines.append("Ollama models installed: " + ", ".join(models))
+        resolved = resolve_model(models, model)
+        if resolved:
+            lines.append(f"Selected model check: READY as {resolved}.")
+        else:
+            lines.append(
+                f"Selected model check: NOT downloaded. {model} is "
+                "not in Ollama's list above. Press Set up for me, "
+                "or choose a downloaded model.")
+        loaded = loaded_models(ollama_url)
+        lines.append("Ollama models loaded in memory now: " +
+                     (", ".join(loaded) if loaded else
+                      "none yet; first description loads one and "
+                      "can take a few minutes"))
     else:
         lines.append("Ollama is running but no models are downloaded "
                      "yet. Press Set up for me to download one.")

@@ -9,6 +9,8 @@ import base64
 import json
 import shutil
 import subprocess
+import threading
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -42,12 +44,86 @@ def ollama_models(base_url: str = "http://localhost:11434", timeout: float = 5):
         return None
 
 
+def resolve_model(installed, requested: str):
+    """Match requested model to an installed Ollama name, or None.
+
+    Ollama names vary: "moondream" is stored as "moondream:latest",
+    and a pulled "qwen3-vl:4b" may appear with a longer tag. Exact
+    match first, then :latest equivalence, then same base+size tag.
+    """
+    if not installed:
+        return None
+    req = (requested or "").strip()
+    if req in installed:
+        return req
+    if req + ":latest" in installed:
+        return req + ":latest"
+    if req.endswith(":latest") and req[:-7] in installed:
+        return req[:-7]
+    for name in installed:
+        if name.startswith(req + "-") or name.startswith(req + "_"):
+            return name
+    return None
+
+
+def loaded_models(base_url: str = "http://localhost:11434",
+                  timeout: float = 10):
+    """Models Ollama currently has loaded in memory, or None."""
+    try:
+        with urllib.request.urlopen(base_url.rstrip("/") + "/api/ps",
+                                    timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        return [m.get("name", "") for m in data.get("models", [])]
+    except Exception:
+        return None
+
+
+def check_model(model: str = DEFAULT_MODEL,
+                base_url: str = "http://localhost:11434",
+                progress=None) -> str:
+    """Preflight before describing: loud, specific, never silent.
+
+    Returns the installed model name to actually use. Raises
+    VisionError naming exactly what is wrong and what to press.
+    A busy/loading Ollama gets a generous wait, not a 5-second
+    probe that misreports it as absent.
+    """
+    if progress:
+        progress(f"Checking Ollama and model {model}.")
+    installed = ollama_models(base_url, timeout=20)
+    if installed is None:
+        raise VisionError(
+            "Ollama did not answer within 20 seconds at "
+            f"{base_url}. It may not be running, or it may be busy "
+            "loading a model. Open Ollama once so it is running, "
+            "wait a minute, then press Prepare description again. "
+            "Or press Set up for me. " + OLLAMA_HELP)
+    resolved = resolve_model(installed, model)
+    if resolved is None:
+        have = ", ".join(installed) if installed else "none"
+        raise VisionError(
+            f"The selected model {model} is not downloaded in "
+            f"Ollama. Models Ollama does have: {have}. Press Set "
+            "up for me and I will download the selected model, or "
+            "choose one of the downloaded models in the Vision "
+            "model box.")
+    if progress:
+        loaded = loaded_models(base_url, timeout=10) or []
+        if resolve_model(loaded, resolved):
+            progress(f"Model {resolved} is already loaded and ready.")
+        else:
+            progress(
+                f"Model {resolved} is downloaded. First description "
+                "loads it into memory, which can take a few minutes "
+                "on some laptops. I will keep speaking while it works, "
+                "so silence never means it has stopped.")
+    return resolved
+
+
 def describe_frame(image_path: str, model: str = DEFAULT_MODEL,
                    base_url: str = "http://localhost:11434",
                    context: str = "", detail: str = "standard",
-                   timeout: float = 300) -> str:
-    if ollama_models(base_url, timeout=5) is None:
-        raise VisionError(OLLAMA_HELP)
+                   timeout: float = 600, progress=None) -> str:
     length = {"brief": "one short sentence",
               "standard": "one or two sentences",
               "extended": "two to four sentences, including clothing, "
@@ -68,15 +144,48 @@ def describe_frame(image_path: str, model: str = DEFAULT_MODEL,
         "model": model,
         "prompt": prompt,
         "images": [image_b64],
-        "stream": False,
+        "stream": True,
+        "keep_alive": "30m",
         "options": {"temperature": 0.2},
     }).encode("utf-8")
     req = urllib.request.Request(
         base_url.rstrip("/") + "/api/generate", data=payload,
         headers={"Content-Type": "application/json"})
+    # Heartbeat: a loading/slow model must never sound like a hang.
+    started = time.monotonic()
+    done = threading.Event()
+    def heartbeat():
+        while not done.wait(20):
+            if progress:
+                elapsed = int(time.monotonic() - started)
+                progress(
+                    f"Still waiting for model {model}, {elapsed} "
+                    "seconds so far. It is working; first frame "
+                    "includes loading the model. Press P any time "
+                    "for progress.")
+    threading.Thread(target=heartbeat, daemon=True).start()
+    parts = []
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+            for raw in resp:
+                line = raw.decode("utf-8", "ignore").strip()
+                if not line:
+                    continue
+                try:
+                    data = json.loads(line)
+                except Exception:
+                    continue
+                if data.get("error"):
+                    raise VisionError(
+                        f"Ollama reported an error for model {model}: "
+                        f"{data['error']}. Press Check my laptop for "
+                        "a full report, or Set up for me to download "
+                        "the model again.")
+                parts.append(data.get("response") or "")
+                if data.get("done"):
+                    break
+    except VisionError:
+        raise
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", "ignore")[:300]
         raise VisionError(
@@ -85,8 +194,16 @@ def describe_frame(image_path: str, model: str = DEFAULT_MODEL,
             f"download it. Ollama said: {body}"
         ) from exc
     except Exception as exc:
-        raise VisionError(f"Ollama stopped answering: {exc}. {OLLAMA_HELP}") from exc
-    text = " ".join((data.get("response") or "").split())
+        elapsed = int(time.monotonic() - started)
+        raise VisionError(
+            f"Ollama stopped answering after {elapsed} seconds "
+            f"while model {model} was describing: {exc}. The model "
+            "may have run out of memory, or Ollama may have closed. "
+            "Press Check my laptop, try the smaller qwen3-vl:2b "
+            "model, then Prepare again. " + OLLAMA_HELP) from exc
+    finally:
+        done.set()
+    text = " ".join("".join(parts).split())
     if not text:
         raise VisionError("The vision model returned an empty description.")
     return text

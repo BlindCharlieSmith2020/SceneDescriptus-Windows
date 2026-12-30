@@ -352,7 +352,10 @@ class MainFrame(wx.Frame):
             self._last_progress = message
             wx.CallAfter(self.status, message)
             if any(k in message for k in ("percent", "ready", "done",
-                                          "Detected", "Warning", "not")):
+                                          "Detected", "Warning", "not",
+                                          "Still waiting", "Describing frame",
+                                          "Checking Ollama", "Model ",
+                                          "first description")):
                 wx.CallAfter(self.speaker.say, message)
 
         def work():
@@ -443,7 +446,9 @@ class MainFrame(wx.Frame):
     def check_laptop(self):
         self.announce("Checking your laptop. One moment.")
         def work():
-            text = diagnostics_text(self.settings.ollama_url)
+            text = diagnostics_text(self.settings.ollama_url,
+                                    self.model_choice.GetValue().strip()
+                                    or vision.DEFAULT_MODEL)
             out = Path.home() / "Scene-Descriptus-laptop-check.txt"
             try:
                 out.write_text(text, encoding="utf-8")
@@ -559,10 +564,14 @@ class MainFrame(wx.Frame):
             with tempfile.TemporaryDirectory() as tmp:
                 frame = str(Path(tmp) / "now.jpg")
                 media.extract_frame(self.video_path, at, frame)
+                model = vision.check_model(
+                    self.model_choice.GetValue().strip()
+                    or vision.DEFAULT_MODEL, self.settings.ollama_url,
+                    progress=lambda m: wx.CallAfter(self.announce, m))
                 text = vision.describe_frame(
-                    frame, model=self.model_choice.GetValue().strip()
-                    or vision.DEFAULT_MODEL,
+                    frame, model=model,
                     base_url=self.settings.ollama_url,
+                    progress=lambda m: wx.CallAfter(self.announce, m),
                     detail="extended" if self.settings.mode == "extended"
                     else self.settings.detail)
             wx.CallAfter(self.announce, text)

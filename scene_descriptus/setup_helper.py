@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 import webbrowser
 
-from .vision import DEFAULT_MODEL, ollama_models
+from .vision import DEFAULT_MODEL, ollama_models, resolve_model
 
 OLLAMA_DOWNLOAD = "https://ollama.com/download/windows"
 FFMPEG_DOWNLOAD = "https://www.gyan.dev/ffmpeg/builds/"
@@ -31,13 +31,13 @@ def model_size_text(model: str) -> str:
 def setup_state(model: str = DEFAULT_MODEL,
                 base_url: str = "http://localhost:11434") -> dict:
     """What is ready and what is missing, in plain terms."""
-    models = ollama_models(base_url, timeout=3)
+    models = ollama_models(base_url, timeout=20)
     return {
         "ffmpeg": bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),
         "ollama_running": models is not None,
         "ollama_installed": bool(shutil.which("ollama")),
-        "model_ready": bool(models) and any(
-            m == model or m.startswith(model + "-") for m in models),
+        "model_ready": resolve_model(models, model) is not None,
+        "resolved_model": resolve_model(models, model),
         "models": models or [],
     }
 
@@ -102,8 +102,17 @@ def pull_model(model: str = DEFAULT_MODEL,
                     raise RuntimeError("Model download cancelled. "
                                        "Nothing was broken; press Set up "
                                        "for me again to resume.")
-                percent, status = parse_pull_line(
-                    raw.decode("utf-8", "ignore"))
+                line = raw.decode("utf-8", "ignore")
+                try:
+                    err = json.loads(line).get("error")
+                except Exception:
+                    err = None
+                if err:
+                    raise RuntimeError(
+                        f"Ollama could not download {model}: {err}. "
+                        "Check the model name and your internet, "
+                        "then press Set up for me again.")
+                percent, status = parse_pull_line(line)
                 if status and status != last_status and percent is None:
                     last_status = status
                     if progress:
@@ -120,6 +129,15 @@ def pull_model(model: str = DEFAULT_MODEL,
             f"The model download stopped: {exc}. Check your internet, "
             "make sure Ollama is running, then press Set up for me "
             "again. It resumes where it left off.") from exc
+    installed = ollama_models(base_url, timeout=20)
+    resolved = resolve_model(installed, model)
+    if resolved is None:
+        have = ", ".join(installed or []) or "none"
+        raise RuntimeError(
+            f"Download finished but Ollama does not list {model}. "
+            f"Models it lists: {have}. Press Check my laptop and "
+            "send Charlotte that report.")
     if progress:
-        progress(f"Model {model} downloaded and ready.")
-    return model
+        progress(f"Model {resolved} downloaded, verified in "
+                 "Ollama's list, and ready.")
+    return resolved

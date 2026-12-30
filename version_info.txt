@@ -1,14 +1,14 @@
 VSVersionInfo(
-  ffi=FixedFileInfo(filevers=(2027, 0, 2, 366), prodvers=(2027, 0, 2, 366)),
+  ffi=FixedFileInfo(filevers=(2027, 0, 3, 367), prodvers=(2027, 0, 3, 367)),
   kids=[
     StringFileInfo([StringTable('040904B0', [
       StringStruct('CompanyName', 'Charlie'),
       StringStruct('FileDescription', 'Scene Descriptus - on-device video description'),
-      StringStruct('FileVersion', '2027.0.2 build 366'),
+      StringStruct('FileVersion', '2027.0.3 build 367'),
       StringStruct('InternalName', 'SceneDescriptus'),
       StringStruct('OriginalFilename', 'SceneDescriptus.exe'),
       StringStruct('ProductName', 'Scene Descriptus'),
-      StringStruct('ProductVersion', '2027.0.2 build 366')])]),
+      StringStruct('ProductVersion', '2027.0.3 build 367')])]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
   ]
 )
